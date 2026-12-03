@@ -72,7 +72,7 @@ app.config.update(
     ),
 )
 
-DB_PATH = os.environ.get("DB_PATH", "modpanel.db").strip()
+DB_PATH = os.environ.get("DB_PATH", "/data/modpanel.db").strip()
 if not DB_PATH:
     raise RuntimeError("DB_PATH cannot be empty")
 # Create the mount directory if it exists; Railway Volume should be mounted at /data.
@@ -203,6 +203,13 @@ def init_db():
             min_client_version TEXT DEFAULT '1.0.0'
         );
 
+        -- Tombstones prevent deleted built-in features from being re-added
+        -- automatically by init_db() after a server restart or redeploy.
+        CREATE TABLE IF NOT EXISTS deleted_features (
+            feature_id INTEGER PRIMARY KEY,
+            deleted_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS key_permissions (
             key_id INTEGER NOT NULL,
             feature_id INTEGER NOT NULL,
@@ -318,8 +325,11 @@ def init_db():
             c.execute("""
                 INSERT OR IGNORE INTO feature_permissions
                 (feature_id,name,enabled,min_client_version)
-                VALUES(?,?,1,'1.0.0')
-            """, (fid, name))
+                SELECT ?,?,?,?
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM deleted_features WHERE feature_id=?
+                )
+            """, (fid, name, 1, '1.0.0', fid))
 
 
 def audit(event, details="", ip=None):
@@ -1087,7 +1097,7 @@ def keys_page():
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <div class="row">
           <div><label data-en="Custom key (optional)" data-ar="مفتاح مخصص (اختياري)">Custom key (optional)</label><input name="key" placeholder="AK-XXXX-XXXX-XXXX"></div>
-          <div><label data-en="Allowed devices" data-ar="عدد الأجهزة المسموح بها">Allowed devices</label><input type="number" name="device_limit" min="1" max="100" value="1"></div>
+          <div><label data-en="Allowed devices" data-ar="عدد الأجهزة المسموح بها">Allowed devices</label><input type="number" name="device_limit" min="1" max="10000000" value="1"></div>
           <div><label data-en="Validity in days (0 = unlimited)" data-ar="الصلاحية بالأيام (0 = دائم)">Validity in days (0 = unlimited)</label><input type="number" name="days" min="0" value="30"></div>
         </div>
         <label data-en="Note" data-ar="ملاحظة">Note</label><input name="note" placeholder="Optional note">
@@ -1115,7 +1125,7 @@ def keys_page():
             <form class="inline" method="post" action="{{ url_for('pause_key_timer', key_id=r['id']) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn tiny" data-en="{{ 'Resume time' if r['is_paused'] else 'Pause time' }}" data-ar="{{ 'استئناف الوقت' if r['is_paused'] else 'إيقاف الوقت' }}">{{ 'Resume time' if r['is_paused'] else 'Pause time' }}</button></form>
             <form class="inline" method="post" action="{{ url_for('extend_key', key_id=r['id']) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="mini-input" type="number" name="days" min="1" max="3650" value="7" aria-label="Days"><button class="btn tiny" data-en="Add days" data-ar="زيادة الأيام">Add days</button></form>
             {% endif %}
-            <form class="inline" method="post" action="{{ url_for('update_key_devices', key_id=r['id']) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="mini-input" type="number" name="device_limit" min="1" max="100" value="{{ r['device_limit'] }}" aria-label="Device limit"><button class="btn tiny" data-en="Save devices" data-ar="حفظ الأجهزة">Save devices</button></form>
+            <form class="inline" method="post" action="{{ url_for('update_key_devices', key_id=r['id']) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="mini-input" type="number" name="device_limit" min="1" max="10000000" value="{{ r['device_limit'] }}" aria-label="Device limit"><button class="btn tiny" data-en="Save devices" data-ar="حفظ الأجهزة">Save devices</button></form>
             <form class="inline" method="post" action="{{ url_for('delete_key', key_id=r['id']) }}" onsubmit="return confirm('Delete this key and its devices/sessions?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger tiny" data-en="Delete" data-ar="حذف">Delete</button></form>
           </td>
         </tr>
@@ -1218,7 +1228,7 @@ def create_key():
         value = generate_key()
 
     try:
-        device_limit = max(1, min(100, int(request.form.get("device_limit", "1"))))
+        device_limit = max(1, min(10000000, int(request.form.get("device_limit", "1"))))
         days = max(0, int(request.form.get("days", "30")))
     except (TypeError, ValueError):
         return "Invalid device limit or days. <a href='/keys'>Back</a>", 400
@@ -1274,7 +1284,7 @@ def toggle_key(key_id):
 def update_key_devices(key_id):
     require_csrf()
     try:
-        limit = max(1, min(100, int(request.form.get("device_limit", "1"))))
+        limit = max(1, min(10000000, int(request.form.get("device_limit", "1"))))
     except (TypeError, ValueError):
         abort(400)
     with db() as c:
@@ -1499,7 +1509,7 @@ def features_page():
 
     <div class="card">
       <table>
-        <tr><th>ID</th><th>Feature</th><th>Global</th><th>Min Version</th><th>Save</th></tr>
+        <tr><th>ID</th><th>Feature</th><th>Global</th><th>Min Version</th><th>Actions</th></tr>
         {% for r in rows %}
         <tr>
           <td>{{ r['feature_id'] }}</td>
@@ -1513,11 +1523,27 @@ def features_page():
               </select>
           </td>
           <td><input name="min_client_version" value="{{ r['min_client_version'] }}"></td>
-          <td><button class="btn primary">Save</button></form></td>
+          <td class="actions-cell">
+              <button class="btn primary tiny">Save</button></form>
+              <form method="post" action="{{ url_for('feature_delete', feature_id=r['feature_id']) }}"
+                    data-feature-id="{{ r['feature_id'] }}" data-feature-name="{{ r['name']|e }}"
+                    onsubmit="return confirmFeatureDelete(this.dataset.featureId, this.dataset.featureName)">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="btn danger tiny" type="submit" title="Delete feature">Delete</button>
+              </form>
+          </td>
         </tr>
         {% endfor %}
       </table>
     </div>
+    <script>
+      function confirmFeatureDelete(featureId, featureName) {
+        if (!confirm('First confirmation: delete feature "' + featureName + '" (ID ' + featureId + ')?')) {
+          return false;
+        }
+        return confirm('Second confirmation: this removes the feature and its permission records from every key. Continue?');
+      }
+    </script>
     """
     return page("MOD MENU", render_template_string(
         body,
@@ -1541,6 +1567,7 @@ def feature_add():
         return "Feature name is required", 400
 
     with db() as c:
+        c.execute("DELETE FROM deleted_features WHERE feature_id=?", (feature_id,))
         c.execute("""
             INSERT INTO feature_permissions(feature_id, name, enabled, min_client_version)
             VALUES(?,?,1,'1.0.0')
@@ -1569,6 +1596,33 @@ def feature_update(feature_id):
         "FEATURE_UPDATED",
         f"id={feature_id} enabled={enabled} min_version={version}"
     )
+    return redirect(url_for("features_page"))
+
+
+@app.post("/features/<int:feature_id>/delete")
+@admin_required
+def feature_delete(feature_id):
+    require_csrf()
+    with db() as c:
+        feature = c.execute(
+            "SELECT name FROM feature_permissions WHERE feature_id=?",
+            (feature_id,)
+        ).fetchone()
+        if not feature:
+            abort(404)
+
+        # Record the deletion so built-in feature seeding won't recreate it.
+        c.execute(
+            "INSERT OR REPLACE INTO deleted_features(feature_id, deleted_at) VALUES(?,?)",
+            (feature_id, iso(now_utc()))
+        )
+        # Foreign-key cascade removes all per-key permission overrides.
+        c.execute(
+            "DELETE FROM feature_permissions WHERE feature_id=?",
+            (feature_id,)
+        )
+
+    audit("FEATURE_DELETED", f"id={feature_id} name={feature['name'][:80]}")
     return redirect(url_for("features_page"))
 
 
