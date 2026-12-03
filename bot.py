@@ -1,5 +1,8 @@
 
 
+
+
+
 import os
 import json
 import sqlite3
@@ -277,6 +280,40 @@ def init_db():
             (20, "DISABLE JUMP"),
         ]
 
+        # Register every numeric feature ID currently exposed by Main.cpp.
+        # Existing friendly names above are preserved; remaining IDs receive
+        # stable labels so they can also be controlled from the admin panel.
+        known_ids = {fid for fid, _ in features}
+        all_client_feature_ids = [
+            3,4,20,25,29,30,33,34,35,47,66,68,69,77,90,98,100,105,106,110,
+            120,231,237,240,295,455,456,457,458,459,461,462,464,465,466,
+            468,469,470,471,472,474,475,480,481,710,799,1002,1100,1107,
+            1188,6106,6107,6120,6121,6130,8902,11997,11998,12014,15000,
+            26001,26002,26003,26004,26005,26006,26010,26011,30020,30023
+        ]
+        feature_labels = {
+            34: "Shield", 35: "Shield Duration", 68: "Perfect Dodge",
+            69: "Multi Hit x100", 1188: "SpeedAnim", 237: "Continuous Enemy Respawn",
+            240: "Auto Play Solo + Skip Intro", 457: "FastCapture", 464: "Revive Character 1",
+            465: "Revive Character 2", 466: "Auto Teleport + All Flags",
+            468: "Teleport Flag A", 469: "Teleport Flag B", 470: "Teleport Flag C",
+            471: "Teleport Flag D", 472: "Teleport Flag E", 474: "Local Flag",
+            475: "Teleport Nearest Enemy", 480: "Auto Flag V2",
+            481: "Protection V1", 461: "Flag Effect ID", 462: "Flag Effect Range",
+            6106: "Flag Effects Test", 6107: "Select Flag Effect",
+            6120: "One-time Fixed Effect", 6121: "Choose Effect",
+            6130: "Evil Gold 363", 710: "Infinite Battle Time",
+            799: "Instant Reflect", 11997: "Self HB", 11998: "Team HB",
+            12014: "Rock Effect", 26001: "Pixel Light Count",
+            26002: "Anti-Aliasing", 26003: "Evolved Skill Lock",
+            26004: "Graphics Enhancer", 26005: "Render Resolution",
+            26006: "High Quality Preset", 26010: "Graphics Quality",
+            26011: "Brightness", 30020: "5000 Gems", 30023: "Character XP Max"
+        }
+        for fid in all_client_feature_ids:
+            if fid not in known_ids:
+                features.append((fid, feature_labels.get(fid, f"Feature {fid}")))
+
         for fid, name in features:
             c.execute("""
                 INSERT OR IGNORE INTO feature_permissions
@@ -545,7 +582,7 @@ def feature_map_for_key(key_id):
                 f.name,
                 f.enabled AS global_enabled,
                 f.min_client_version,
-                COALESCE(kp.enabled, 1) AS key_enabled
+                kp.enabled AS key_enabled
             FROM feature_permissions f
             LEFT JOIN key_permissions kp
               ON kp.feature_id=f.feature_id AND kp.key_id=?
@@ -555,7 +592,9 @@ def feature_map_for_key(key_id):
     return {
         str(r["feature_id"]): {
             "name": r["name"],
-            "enabled": bool(r["global_enabled"] and r["key_enabled"]),
+            "enabled": bool(r["key_enabled"] if r["key_enabled"] is not None else r["global_enabled"]),
+            "global_enabled": bool(r["global_enabled"]),
+            "override": (None if r["key_enabled"] is None else bool(r["key_enabled"])),
             "min_client_version": r["min_client_version"],
         }
         for r in rows
@@ -820,26 +859,24 @@ def api_logout():
 
 BASE_STYLE = """
 <style>
-:root{--bg:#070610;--panel:#100d20;--line:rgba(180,145,255,.22);--text:#f7f2ff;--muted:#b3a9c9;--blue:#9b5cff;--green:#53e0bd;--red:#ff668e}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-html{min-height:100%;background:#070510}
-body{margin:0;background:radial-gradient(ellipse at 12% 8%,rgba(113,45,170,.26),transparent 38%),radial-gradient(ellipse at 88% 24%,rgba(20,117,151,.20),transparent 34%),#070510;color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;min-height:100vh;position:relative;overflow-x:hidden}
-body::before{content:"";position:fixed;inset:0;z-index:0;background-image:linear-gradient(135deg,rgba(7,5,16,.55),rgba(7,5,16,.82)),url("{{ anime_gif_url }}");background-position:center center;background-repeat:no-repeat;background-size:cover;background-attachment:fixed;opacity:.62;filter:saturate(1.25) contrast(1.08);pointer-events:none}
-body::after{content:"";position:fixed;inset:0;z-index:0;background:radial-gradient(circle at 50% 0%,transparent,rgba(4,3,12,.55) 78%);pointer-events:none}
-
-a{color:#d0aaff;text-decoration:none}a:hover{color:#fff}
+:root{--bg:#050b14;--panel:rgba(9,17,29,.82);--line:rgba(115,190,225,.28);--text:#f2f8ff;--muted:#a9bfd1;--blue:#54b8e8;--green:#58e0bd;--red:#ff7189}
+*{box-sizing:border-box}html{scroll-behavior:smooth;min-height:100%;background:#050b14}
+body{margin:0;background:#050b14;color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;min-height:100vh;position:relative;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:0;background-image:linear-gradient(135deg,rgba(3,8,17,.28),rgba(3,8,17,.42)),url("{{ anime_gif_url }}");background-position:center center;background-repeat:no-repeat;background-size:cover;background-attachment:fixed;opacity:1;filter:saturate(1.12) contrast(1.06);pointer-events:none}
+body::after{content:"";position:fixed;inset:0;z-index:0;background:linear-gradient(180deg,rgba(2,8,16,.12),rgba(2,8,16,.30));pointer-events:none}
+a{color:#8edaff;text-decoration:none}a:hover{color:#fff}
 .wrap{max-width:1320px;margin:0 auto;padding:24px 16px 60px;position:relative;z-index:1}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;padding:14px 16px;background:rgba(18,12,32,.78);backdrop-filter:blur(20px);border:1px solid var(--line);border-radius:18px;position:sticky;top:12px;z-index:20;box-shadow:0 18px 55px rgba(0,0,0,.3)}
-.brand{display:flex;align-items:center;gap:11px;font-weight:800}.brand-dot{width:11px;height:11px;border-radius:50%;background:var(--green);box-shadow:0 0 18px rgba(52,211,153,.75)}
-.nav{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.nav a,.btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border-radius:10px;background:rgba(37,24,61,.82);color:#f3eaff;border:1px solid rgba(180,145,255,.24);cursor:pointer;font-weight:700;transition:.18s}.nav a:hover,.btn:hover{transform:translateY(-1px);border-color:#4d6b94;background:#1c2c44}
-.btn.primary{background:linear-gradient(135deg,#7138b9,#a45cff);border-color:#bd8cff}.btn.danger{background:#65152b;border-color:#a83b59}
-.hero{overflow:hidden;position:relative;border:1px solid var(--line);border-radius:20px;background:#0c1421;margin-bottom:18px;box-shadow:0 18px 55px rgba(0,0,0,.28)}.hero-overlay{position:absolute;inset:0;padding:28px;display:flex;align-items:flex-end;background:linear-gradient(90deg,rgba(5,9,15,.92),rgba(5,9,15,.25) 70%,rgba(5,9,15,.65))}.hero h1{font-size:clamp(26px,4vw,44px);margin:0 0 8px}.hero p{margin:0;color:#b8c7da}
-.card{background:linear-gradient(145deg,rgba(27,18,45,.91),rgba(10,10,24,.94));backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:17px;padding:18px;margin-bottom:15px;box-shadow:0 12px 35px rgba(0,0,0,.18)}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;padding:14px 16px;background:rgba(7,16,28,.76);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px;position:sticky;top:12px;z-index:20;box-shadow:0 18px 55px rgba(0,0,0,.32)}
+.brand{display:flex;align-items:center;gap:11px;font-weight:800}.brand-dot{width:11px;height:11px;border-radius:50%;background:var(--green);box-shadow:0 0 18px rgba(88,224,189,.72)}
+.nav{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.nav a,.btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border-radius:10px;background:rgba(13,31,48,.86);color:#eaf7ff;border:1px solid rgba(115,190,225,.25);cursor:pointer;font-weight:700;transition:.18s}.nav a:hover,.btn:hover{transform:translateY(-1px);border-color:#66c7f0;background:rgba(20,57,78,.94)}
+.btn.primary{background:linear-gradient(135deg,#17658d,#258fbd);border-color:#62c7ee}.btn.danger{background:#651b30;border-color:#a83b59}
+.hero{overflow:hidden;position:relative;border:1px solid var(--line);border-radius:20px;background:rgba(5,15,27,.62);margin-bottom:18px;box-shadow:0 18px 55px rgba(0,0,0,.28)}.hero-overlay{position:absolute;inset:0;padding:28px;display:flex;align-items:flex-end;background:linear-gradient(90deg,rgba(3,9,17,.78),rgba(3,9,17,.12) 70%,rgba(3,9,17,.48))}.hero h1{font-size:clamp(26px,4vw,44px);margin:0 0 8px}.hero p{margin:0;color:#c2d9e8}
+.card{background:linear-gradient(145deg,rgba(8,21,35,.78),rgba(5,13,25,.84));backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:17px;padding:18px;margin-bottom:15px;box-shadow:0 12px 35px rgba(0,0,0,.22)}
 h1,h2,h3{margin-top:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}.stat{font-size:30px;font-weight:850;margin-top:5px}.small{color:var(--muted);font-size:13px}.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
-input,select,textarea{width:100%;padding:11px 12px;margin:6px 0 12px;background:rgba(8,7,18,.78);color:#fff;border:1px solid rgba(180,145,255,.25);border-radius:10px;outline:none}input:focus,select:focus,textarea:focus{border-color:#5b9cff;box-shadow:0 0 0 3px rgba(59,130,246,.15)}
-table{width:100%;border-collapse:separate;border-spacing:0}th,td{padding:11px;border-bottom:1px solid #243247;text-align:left;vertical-align:middle}th{color:#a9bad0;font-size:12px;text-transform:uppercase;letter-spacing:.05em}tr:hover td{background:rgba(59,130,246,.035)}
-.badge{display:inline-flex;padding:4px 9px;border-radius:999px;background:#1c2a3d;border:1px solid #30435d}.ok{color:var(--green)}.bad{color:var(--red)}.inline{display:inline}code{color:#b9d7ff;background:#09111d;padding:3px 6px;border-radius:6px}.login-shell{min-height:92vh;display:grid;place-items:center}.login-card{width:min(460px,100%);padding:26px}.footer{text-align:center;color:#71839a;font-size:12px;margin-top:20px}
-@media(max-width:800px){.topbar{position:static;align-items:flex-start;flex-direction:column}.nav{justify-content:flex-start}.hero-overlay{padding:20px}table{display:block;overflow-x:auto;white-space:nowrap}}
+input,select,textarea{width:100%;padding:11px 12px;margin:6px 0 12px;background:rgba(4,12,22,.86);color:#fff;border:1px solid rgba(115,190,225,.25);border-radius:10px;outline:none}input:focus,select:focus,textarea:focus{border-color:#62c7ee;box-shadow:0 0 0 3px rgba(59,174,220,.16)}
+table{width:100%;border-collapse:separate;border-spacing:0}th,td{padding:11px;border-bottom:1px solid rgba(115,160,190,.20);text-align:left;vertical-align:middle}th{color:#a9c8dc;font-size:12px;text-transform:uppercase;letter-spacing:.05em}tr:hover td{background:rgba(70,170,210,.07)}
+.badge{display:inline-flex;padding:4px 9px;border-radius:999px;background:rgba(16,45,65,.88);border:1px solid rgba(115,190,225,.28)}.ok{color:var(--green)}.bad{color:var(--red)}.inline{display:inline}code{color:#bceaff;background:rgba(4,15,26,.92);padding:3px 6px;border-radius:6px}.login-shell{min-height:92vh;display:grid;place-items:center}.login-card{width:min(460px,100%);padding:26px}.footer{text-align:center;color:#a0b6c8;font-size:12px;margin-top:20px}
+@media(max-width:800px){body::before{background-attachment:scroll}.topbar{position:static;align-items:flex-start;flex-direction:column}.nav{justify-content:flex-start}.hero-overlay{padding:20px}table{display:block;overflow-x:auto;white-space:nowrap}}
 </style>
 """
 
@@ -1072,6 +1109,7 @@ def keys_page():
               {% elif r['expires_at'] %}<span class="countdown" data-exp="{{ r['expires_at'] }}">...</span><br><span class="small">{{ r['expires_at'] }}</span>
               {% else %}<span data-en="Unlimited" data-ar="دائم">Unlimited</span>{% endif %}</td>
           <td class="actions-cell">
+            <a class="btn tiny" href="{{ url_for('key_features_page', key_id=r['id']) }}" data-en="Feature access" data-ar="صلاحيات الميزات">Feature access</a>
             <form class="inline" method="post" action="{{ url_for('toggle_key', key_id=r['id']) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn tiny" data-en="{{ 'Disable' if r['active'] else 'Enable' }}" data-ar="{{ 'تعطيل' if r['active'] else 'تفعيل' }}">{{ 'Disable' if r['active'] else 'Enable' }}</button></form>
             {% if r['expires_at'] or r['is_paused'] %}
             <form class="inline" method="post" action="{{ url_for('pause_key_timer', key_id=r['id']) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn tiny" data-en="{{ 'Resume time' if r['is_paused'] else 'Pause time' }}" data-ar="{{ 'استئناف الوقت' if r['is_paused'] else 'إيقاف الوقت' }}">{{ 'Resume time' if r['is_paused'] else 'Pause time' }}</button></form>
@@ -1114,6 +1152,60 @@ def keys_page():
     return page("Keys", render_template_string(
         body, rows=rows, status=key_status, csrf=csrf_token(), anime_gif_url=ANIME_GIF_URL
     ))
+
+
+@app.get("/keys/<int:key_id>/features")
+@admin_required
+def key_features_page(key_id):
+    with db() as c:
+        key_row = c.execute("SELECT id, key, note FROM keys WHERE id=?", (key_id,)).fetchone()
+        if not key_row:
+            return "Key not found", 404
+        rows = c.execute("""
+            SELECT f.feature_id, f.name, f.enabled AS global_enabled, kp.enabled AS override_enabled
+            FROM feature_permissions f
+            LEFT JOIN key_permissions kp ON kp.feature_id=f.feature_id AND kp.key_id=?
+            ORDER BY f.feature_id
+        """, (key_id,)).fetchall()
+
+    body = """
+    <div class="keys-head"><div><h1>Feature access</h1>
+    <p class="small">Key: <code>{{ key_row['key'] }}</code> — {{ key_row['note'] }}</p></div>
+    <a class="btn" href="{{ url_for('keys_page') }}">Back to keys</a></div>
+    <div class="card"><p class="small">Choose Inherit to follow the global setting, Enabled to allow this key even when globally disabled, or Disabled to block only this key. Individual setting has priority.</p>
+    <div class="table-wrap"><table><tr><th>ID</th><th>Feature</th><th>Global</th><th>This key</th><th>Save</th></tr>
+    {% for r in rows %}<tr><form method="post" action="{{ url_for('key_feature_update', key_id=key_row['id'], feature_id=r['feature_id']) }}">
+    <td>{{ r['feature_id'] }}</td><td>{{ r['name'] }}</td>
+    <td>{{ 'Enabled' if r['global_enabled'] else 'Disabled' }}</td>
+    <td><select name="override"><option value="inherit" {{ 'selected' if r['override_enabled'] is none else '' }}>Inherit</option>
+    <option value="1" {{ 'selected' if r['override_enabled'] == 1 else '' }}>Enabled</option>
+    <option value="0" {{ 'selected' if r['override_enabled'] == 0 else '' }}>Disabled</option></select></td>
+    <td><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary tiny">Save</button></td></form></tr>{% endfor %}
+    </table></div></div>
+    """
+    return page("Feature access", render_template_string(body, key_row=key_row, rows=rows, csrf=csrf_token()))
+
+
+@app.post("/keys/<int:key_id>/features/<int:feature_id>")
+@admin_required
+def key_feature_update(key_id, feature_id):
+    require_csrf()
+    value = request.form.get("override", "inherit")
+    with db() as c:
+        exists = c.execute("SELECT 1 FROM keys WHERE id=?", (key_id,)).fetchone()
+        feature = c.execute("SELECT 1 FROM feature_permissions WHERE feature_id=?", (feature_id,)).fetchone()
+        if not exists or not feature:
+            return "Key or feature not found", 404
+        if value == "inherit":
+            c.execute("DELETE FROM key_permissions WHERE key_id=? AND feature_id=?", (key_id, feature_id))
+        elif value in ("0", "1"):
+            c.execute("""INSERT INTO key_permissions(key_id,feature_id,enabled) VALUES(?,?,?)
+                ON CONFLICT(key_id,feature_id) DO UPDATE SET enabled=excluded.enabled""",
+                (key_id, feature_id, int(value)))
+        else:
+            return "Invalid override", 400
+    audit("KEY_FEATURE_UPDATED", f"key_id={key_id} feature_id={feature_id} override={value}")
+    return redirect(url_for("key_features_page", key_id=key_id))
 
 
 @app.post("/keys/create")
@@ -1387,8 +1479,8 @@ def features_page():
         </b>
       </p>
       <p class="small">
-        Disabling a feature here prevents the server from granting that
-        feature permission to new/session-refresh responses.
+        This is the default for all keys. A per-key override on the Keys page
+        takes priority over this global setting.
       </p>
     </div>
 
@@ -1767,7 +1859,7 @@ def security_headers(response):
         "default-src 'self'; "
         "style-src 'self' 'unsafe-inline'; "
         "script-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: https://media.tenor.com;"
+        "img-src 'self' data: https://media.tenor.com https://media.giphy.com https://i.giphy.com;"
     )
     return response
 
@@ -1805,3 +1897,4 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8080"))
     # Host must be 0.0.0.0 for Railway/Render/etc.
     app.run(host="0.0.0.0", port=port, debug=False)
+
