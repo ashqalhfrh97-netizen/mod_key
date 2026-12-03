@@ -42,17 +42,14 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app = Flask(__name__)
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "@X50ASD").strip()
-# Set these in your hosting provider's environment variables.
-# The fallback values keep older deployments bootable, but MUST be rotated
-# before public use because source-code defaults are not secret.
-ADMIN_PASS = os.environ.get("ADMIN_PASS", "basar2011").strip()
-SECRET_KEY = os.environ.get("SECRET_KEY", "EU-HUD1-A4vDR8T9KSFTrZ1g-0-1").strip()
+# Secrets must be supplied by Railway Variables; never ship defaults in source.
+ADMIN_PASS = os.environ.get("ADMIN_PASS", "").strip()
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
 
-if not ADMIN_USER or not ADMIN_PASS or not SECRET_KEY:
-    raise RuntimeError(
-        "Set ADMIN_USER, ADMIN_PASS and SECRET_KEY environment variables "
-        "before starting the server."
-    )
+if not ADMIN_USER or not ADMIN_PASS or len(ADMIN_PASS) < 12:
+    raise RuntimeError("Set ADMIN_USER and a strong ADMIN_PASS (at least 12 characters) in Railway Variables.")
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("Set SECRET_KEY in Railway Variables (use a random value of at least 32 characters).")
 
 app.secret_key = SECRET_KEY
 
@@ -71,8 +68,12 @@ app.config.update(
     ),
 )
 
-DB_PATH = os.environ.get("DB_PATH", "modpanel.db")
-API_SESSION_MINUTES = int(os.environ.get("API_SESSION_MINUTES", "30"))
+DB_PATH = os.environ.get("DB_PATH", "modpanel.db").strip()
+if not DB_PATH:
+    raise RuntimeError("DB_PATH cannot be empty")
+# Create the mount directory if it exists; Railway Volume should be mounted at /data.
+os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+API_SESSION_MINUTES = max(5, min(1440, int(os.environ.get("API_SESSION_MINUTES", "30"))))
 
 # Small in-memory rate limiter. For a single private server this is useful.
 # If you later run multiple workers/instances, move rate limiting to Redis.
@@ -111,9 +112,11 @@ def parse_iso(value):
 
 
 def db():
-    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=FULL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
@@ -502,6 +505,8 @@ def valid_key_for_device(key_value, hwid, create_device=True):
         status = key_status(key_row)
         if status == "DISABLED":
             return None, None, "Key disabled"
+        if status == "PAUSED":
+            return None, None, "Key paused"
         if status == "EXPIRED":
             return None, None, "Key expired"
 
@@ -595,8 +600,12 @@ def api_login():
     hwid = str(data.get("hwid", "")).strip()
     client_version = str(data.get("client_version", "1.0.0")).strip()
 
-    if len(hwid) > 256:
+    if not key_value or len(key_value) > 128:
+        return jsonify({"success": False, "message": "Invalid key"}), 400
+    if not hwid or len(hwid) < 8 or len(hwid) > 256:
         return jsonify({"success": False, "message": "Invalid device id"}), 400
+    if len(client_version) > 50:
+        client_version = client_version[:50]
 
     client_ip = current_client_ip()
     ip_ban = active_ban("IP", client_ip)
@@ -719,7 +728,12 @@ def require_api_session():
             return None, "Session expired"
 
         if not row["active"]:
+            c.execute("UPDATE api_sessions SET revoked=1 WHERE id=?", (row["id"],))
             return None, "Key disabled"
+
+        if row["key_is_paused"]:
+            c.execute("UPDATE api_sessions SET revoked=1 WHERE id=?", (row["id"],))
+            return None, "Key paused"
 
         if key_exp and key_exp <= now_utc():
             return None, "Key expired"
@@ -1215,6 +1229,7 @@ def pause_key_timer(key_id):
             remaining = max(0, int((exp - now_utc()).total_seconds())) if exp else 0
             c.execute("UPDATE keys SET is_paused=1, paused_remaining=?, expires_at=NULL WHERE id=?",
                       (remaining, key_id))
+            c.execute("UPDATE api_sessions SET revoked=1 WHERE key_id=? AND revoked=0", (key_id,))
             action = "paused"
         else:
             return redirect(url_for("keys_page"))
