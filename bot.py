@@ -43,8 +43,8 @@ app = Flask(__name__)
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "@X50ASD").strip()
 # Secrets must be supplied by Railway Variables; never ship defaults in source.
-ADMIN_PASS = os.environ.get("ADMIN_PASS", "").strip()
-SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+ADMIN_PASS = os.environ.get("ADMIN_PASS", "basar2011").strip()
+SECRET_KEY = os.environ.get("SECRET_KEY", "VQOHSZ9Y1REQ6IEH").strip()
 
 if not ADMIN_USER or not ADMIN_PASS or len(ADMIN_PASS) < 12:
     raise RuntimeError("Set ADMIN_USER and a strong ADMIN_PASS (at least 12 characters) in Railway Variables.")
