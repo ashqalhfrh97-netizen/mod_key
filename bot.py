@@ -1485,6 +1485,19 @@ def features_page():
     </div>
 
     <div class="card">
+      <h2>Register feature</h2>
+      <p class="small">Enter the exact numeric ID used by the client feature list. Existing IDs keep their current enabled state.</p>
+      <form method="post" action="{{ url_for('feature_add') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="row">
+          <div><label>Feature ID</label><input type="number" name="feature_id" required></div>
+          <div><label>Feature name</label><input type="text" name="name" maxlength="100" required></div>
+        </div>
+        <button class="btn primary">Add / Update feature</button>
+      </form>
+    </div>
+
+    <div class="card">
       <table>
         <tr><th>ID</th><th>Feature</th><th>Global</th><th>Min Version</th><th>Save</th></tr>
         {% for r in rows %}
@@ -1512,6 +1525,30 @@ def features_page():
         menu_enabled=get_setting("menu_enabled") == "1",
         csrf=csrf_token()
     ))
+
+
+@app.post("/features/add")
+@admin_required
+def feature_add():
+    require_csrf()
+    try:
+        feature_id = int(request.form.get("feature_id", "").strip())
+    except (TypeError, ValueError):
+        return "Invalid feature ID", 400
+
+    name = (request.form.get("name") or "").strip()[:100]
+    if not name:
+        return "Feature name is required", 400
+
+    with db() as c:
+        c.execute("""
+            INSERT INTO feature_permissions(feature_id, name, enabled, min_client_version)
+            VALUES(?,?,1,'1.0.0')
+            ON CONFLICT(feature_id) DO UPDATE SET name=excluded.name
+        """, (feature_id, name))
+
+    audit("FEATURE_REGISTERED", f"id={feature_id} name={name[:80]}")
+    return redirect(url_for("features_page"))
 
 
 @app.post("/features/<int:feature_id>/update")
