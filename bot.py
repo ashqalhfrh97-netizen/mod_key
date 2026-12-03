@@ -1,4 +1,5 @@
 
+
 import os
 import json
 import sqlite3
@@ -57,7 +58,7 @@ app.secret_key = SECRET_KEY
 # without changing the rest of the application.
 ANIME_GIF_URL = os.environ.get(
     "ANIME_GIF_URL",
-    "https://giphy.com/gifs/hxh-killua-qb1eHxhUHLdsc"
+    "https://media.giphy.com/media/qb1eHxhUHLdsc/giphy.gif"
 ).strip()
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -713,6 +714,14 @@ def require_api_session():
         if not row:
             return None, "Invalid session"
 
+        # Bind every authenticated API request to the device that created
+        # the session. A copied bearer token alone is not sufficient.
+        request_hwid = str(request.headers.get("X-Device-ID", "")).strip()
+        if (not request_hwid or
+                not hmac.compare_digest(request_hwid, str(row["hwid"]))):
+            audit("API_SESSION_DEVICE_MISMATCH", "device binding failed", current_client_ip())
+            return None, "Session device mismatch"
+
         if active_ban("IP", current_client_ip()) or active_ban("HWID", row["hwid"]):
             c.execute("UPDATE api_sessions SET revoked=1 WHERE id=?", (row["id"],))
             return None, "Access blocked by administrator"
@@ -811,23 +820,23 @@ def api_logout():
 
 BASE_STYLE = """
 <style>
-:root{--bg:#070b12;--panel:#101927;--line:#26364d;--text:#eef5ff;--muted:#8fa2bb;--blue:#3b82f6;--green:#34d399;--red:#fb7185}
+:root{--bg:#070610;--panel:#100d20;--line:rgba(180,145,255,.22);--text:#f7f2ff;--muted:#b3a9c9;--blue:#9b5cff;--green:#53e0bd;--red:#ff668e}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-html{min-height:100%;background:#050812}
-body{margin:0;background:#050812;color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;min-height:100vh;position:relative;overflow-x:hidden}
-body::before{content:"";position:fixed;inset:0;z-index:0;background-image:url("{{ anime_gif_url }}");background-position:center center;background-repeat:no-repeat;background-size:cover;background-attachment:fixed;opacity:.40;filter:saturate(1.18) contrast(1.08);pointer-events:none}
-body::after{content:"";position:fixed;inset:0;z-index:0;background:linear-gradient(180deg,rgba(3,6,15,.48),rgba(3,6,15,.72));pointer-events:none}
+html{min-height:100%;background:#070510}
+body{margin:0;background:radial-gradient(ellipse at 12% 8%,rgba(113,45,170,.26),transparent 38%),radial-gradient(ellipse at 88% 24%,rgba(20,117,151,.20),transparent 34%),#070510;color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;min-height:100vh;position:relative;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:0;background-image:linear-gradient(135deg,rgba(7,5,16,.55),rgba(7,5,16,.82)),url("{{ anime_gif_url }}");background-position:center center;background-repeat:no-repeat;background-size:cover;background-attachment:fixed;opacity:.62;filter:saturate(1.25) contrast(1.08);pointer-events:none}
+body::after{content:"";position:fixed;inset:0;z-index:0;background:radial-gradient(circle at 50% 0%,transparent,rgba(4,3,12,.55) 78%);pointer-events:none}
 
-a{color:#9cc8ff;text-decoration:none}a:hover{color:#fff}
+a{color:#d0aaff;text-decoration:none}a:hover{color:#fff}
 .wrap{max-width:1320px;margin:0 auto;padding:24px 16px 60px;position:relative;z-index:1}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;padding:14px 16px;background:rgba(16,25,39,.9);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:18px;position:sticky;top:12px;z-index:20;box-shadow:0 18px 55px rgba(0,0,0,.3)}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;padding:14px 16px;background:rgba(18,12,32,.78);backdrop-filter:blur(20px);border:1px solid var(--line);border-radius:18px;position:sticky;top:12px;z-index:20;box-shadow:0 18px 55px rgba(0,0,0,.3)}
 .brand{display:flex;align-items:center;gap:11px;font-weight:800}.brand-dot{width:11px;height:11px;border-radius:50%;background:var(--green);box-shadow:0 0 18px rgba(52,211,153,.75)}
-.nav{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.nav a,.btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border-radius:10px;background:#172337;color:#eaf2ff;border:1px solid #2c3e57;cursor:pointer;font-weight:700;transition:.18s}.nav a:hover,.btn:hover{transform:translateY(-1px);border-color:#4d6b94;background:#1c2c44}
-.btn.primary{background:linear-gradient(135deg,#2563eb,#3b82f6);border-color:#4c8dff}.btn.danger{background:#65152b;border-color:#a83b59}
+.nav{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.nav a,.btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border-radius:10px;background:rgba(37,24,61,.82);color:#f3eaff;border:1px solid rgba(180,145,255,.24);cursor:pointer;font-weight:700;transition:.18s}.nav a:hover,.btn:hover{transform:translateY(-1px);border-color:#4d6b94;background:#1c2c44}
+.btn.primary{background:linear-gradient(135deg,#7138b9,#a45cff);border-color:#bd8cff}.btn.danger{background:#65152b;border-color:#a83b59}
 .hero{overflow:hidden;position:relative;border:1px solid var(--line);border-radius:20px;background:#0c1421;margin-bottom:18px;box-shadow:0 18px 55px rgba(0,0,0,.28)}.hero-overlay{position:absolute;inset:0;padding:28px;display:flex;align-items:flex-end;background:linear-gradient(90deg,rgba(5,9,15,.92),rgba(5,9,15,.25) 70%,rgba(5,9,15,.65))}.hero h1{font-size:clamp(26px,4vw,44px);margin:0 0 8px}.hero p{margin:0;color:#b8c7da}
-.card{background:linear-gradient(180deg,rgba(18,29,45,.97),rgba(12,20,32,.97));border:1px solid var(--line);border-radius:17px;padding:18px;margin-bottom:15px;box-shadow:0 12px 35px rgba(0,0,0,.18)}
+.card{background:linear-gradient(145deg,rgba(27,18,45,.91),rgba(10,10,24,.94));backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:17px;padding:18px;margin-bottom:15px;box-shadow:0 12px 35px rgba(0,0,0,.18)}
 h1,h2,h3{margin-top:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}.stat{font-size:30px;font-weight:850;margin-top:5px}.small{color:var(--muted);font-size:13px}.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
-input,select,textarea{width:100%;padding:11px 12px;margin:6px 0 12px;background:#09111d;color:#fff;border:1px solid #30435d;border-radius:10px;outline:none}input:focus,select:focus,textarea:focus{border-color:#5b9cff;box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+input,select,textarea{width:100%;padding:11px 12px;margin:6px 0 12px;background:rgba(8,7,18,.78);color:#fff;border:1px solid rgba(180,145,255,.25);border-radius:10px;outline:none}input:focus,select:focus,textarea:focus{border-color:#5b9cff;box-shadow:0 0 0 3px rgba(59,130,246,.15)}
 table{width:100%;border-collapse:separate;border-spacing:0}th,td{padding:11px;border-bottom:1px solid #243247;text-align:left;vertical-align:middle}th{color:#a9bad0;font-size:12px;text-transform:uppercase;letter-spacing:.05em}tr:hover td{background:rgba(59,130,246,.035)}
 .badge{display:inline-flex;padding:4px 9px;border-radius:999px;background:#1c2a3d;border:1px solid #30435d}.ok{color:var(--green)}.bad{color:var(--red)}.inline{display:inline}code{color:#b9d7ff;background:#09111d;padding:3px 6px;border-radius:6px}.login-shell{min-height:92vh;display:grid;place-items:center}.login-card{width:min(460px,100%);padding:26px}.footer{text-align:center;color:#71839a;font-size:12px;margin-top:20px}
 @media(max-width:800px){.topbar{position:static;align-items:flex-start;flex-direction:column}.nav{justify-content:flex-start}.hero-overlay{padding:20px}table{display:block;overflow-x:auto;white-space:nowrap}}
@@ -840,7 +849,7 @@ def page(title, body):
         BASE_STYLE + """
         <div class="wrap">
           <header class="topbar">
-            <div class="brand"><span class="brand-dot"></span>Private Control Panel</div>
+            <div class="brand"><span class="brand-dot"></span>♞ ACKERMAN <span class="small">/ EX25 CONTROL</span></div>
             <nav class="nav">
               <a href="{{ url_for('dashboard') }}">Dashboard</a>
               <a href="{{ url_for('keys_page') }}">Keys</a>
@@ -962,7 +971,7 @@ def dashboard():
 
     body = """
     <div class="hero">
-      <div class="hero-overlay"><div><h1>Private Control Panel</h1><p>Secure key, device and session management</p></div></div>
+      <div class="hero-overlay"><div><h1>♞ ACKERMAN CONTROL</h1><p>EX25 • Secure access, keys, devices and permissions</p></div></div>
     </div>
     <div class="grid">
       <div class="card"><div class="small">Keys</div><div class="stat">{{ total }}</div></div>
