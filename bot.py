@@ -19,7 +19,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 # ============================================================
 # PRIVATE MOD MENU CONTROL SERVER
 # ============================================================
-# Requirements:
+# Requirements
 #   pip install flask
 #
 # Environment variables:
